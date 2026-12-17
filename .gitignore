@@ -1,0 +1,5 @@
+build/
+lib/
+*.nds
+*.elf
+*.map

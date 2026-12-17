@@ -1,0 +1,32 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: skylyrac/blocksds:slim-latest
+    env:
+      WONDERFUL_TOOLCHAIN: /opt/wonderful
+      BLOCKSDS: /opt/wonderful/thirdparty/blocksds/core
+      BLOCKSDSEXT: /opt/wonderful/thirdparty/blocksds/external
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Mbed TLS
+        run: /opt/wonderful/bin/wf-pacman -Syu --noconfirm blocksds-mbedtls
+      - name: Build
+        run: make
+      - name: Build the example
+        run: make -C example
+      - name: Host tests
+        run: |
+          apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev make
+          make test
+      - uses: actions/upload-artifact@v5
+        with:
+          name: libdsupdate
+          path: |
+            lib/libdsupdate.a
+            include/dsupdate.h
