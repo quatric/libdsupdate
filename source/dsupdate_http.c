@@ -13,6 +13,14 @@
 
 #define TIMEOUT_MS 20000
 
+static char last_error[80];
+const char *DSUPDATE_LastError(void) { return last_error[0] ? last_error : NULL; }
+#define FAIL(what, code)                                                        \
+    do {                                                                        \
+        snprintf(last_error, sizeof last_error, "%s (-0x%04X)", what, (unsigned)-(code)); \
+        goto out;                                                               \
+    } while (0)
+
 /* Console clocks are often wrong, so a certificate that "expired" or "is not yet valid" is let through; the
  * chain, the signature and the host name are still checked. */
 static int ignore_dates(void *p, mbedtls_x509_crt *crt, int depth, uint32_t *flags)
@@ -27,6 +35,7 @@ static int ignore_dates(void *p, mbedtls_x509_crt *crt, int depth, uint32_t *fla
 int dsupdate_https_get(const char *host, const char *path, const char *agent, char *body, size_t body_len)
 {
     int status = 0, ret;
+    last_error[0] = 0;
     mbedtls_net_context net;
     mbedtls_ssl_context ssl;
     mbedtls_ssl_config conf;
@@ -42,22 +51,24 @@ int dsupdate_https_get(const char *host, const char *path, const char *agent, ch
     mbedtls_entropy_init(&entropy);
     mbedtls_ctr_drbg_init(&drbg);
 
-    if (mbedtls_ctr_drbg_seed(&drbg, mbedtls_entropy_func, &entropy, (const unsigned char *)agent, strlen(agent))) goto out;
-    if (mbedtls_x509_crt_parse(&ca, (const unsigned char *)DSUPDATE_ROOT_PEM, sizeof DSUPDATE_ROOT_PEM) < 0) goto out;
-    if (mbedtls_ssl_config_defaults(&conf, MBEDTLS_SSL_IS_CLIENT, MBEDTLS_SSL_TRANSPORT_STREAM,
-                                    MBEDTLS_SSL_PRESET_DEFAULT))
-        goto out;
+    if ((ret = mbedtls_ctr_drbg_seed(&drbg, mbedtls_entropy_func, &entropy, (const unsigned char *)agent, strlen(agent))))
+        FAIL("random number generator", ret);
+    if ((ret = mbedtls_x509_crt_parse(&ca, (const unsigned char *)DSUPDATE_ROOT_PEM, sizeof DSUPDATE_ROOT_PEM)) < 0)
+        FAIL("root certificate", ret);
+    if ((ret = mbedtls_ssl_config_defaults(&conf, MBEDTLS_SSL_IS_CLIENT, MBEDTLS_SSL_TRANSPORT_STREAM,
+                                           MBEDTLS_SSL_PRESET_DEFAULT)))
+        FAIL("TLS settings", ret);
     mbedtls_ssl_conf_authmode(&conf, MBEDTLS_SSL_VERIFY_REQUIRED);
     mbedtls_ssl_conf_ca_chain(&conf, &ca, NULL);
     mbedtls_ssl_conf_verify(&conf, ignore_dates, NULL);
     mbedtls_ssl_conf_rng(&conf, mbedtls_ctr_drbg_random, &drbg);
     mbedtls_ssl_conf_read_timeout(&conf, TIMEOUT_MS);
 
-    if (mbedtls_net_connect(&net, host, "443", MBEDTLS_NET_PROTO_TCP)) goto out;
-    if (mbedtls_ssl_setup(&ssl, &conf) || mbedtls_ssl_set_hostname(&ssl, host)) goto out;
+    if ((ret = mbedtls_net_connect(&net, host, "443", MBEDTLS_NET_PROTO_TCP))) FAIL("connect", ret);
+    if ((ret = mbedtls_ssl_setup(&ssl, &conf)) || (ret = mbedtls_ssl_set_hostname(&ssl, host))) FAIL("TLS setup", ret);
     mbedtls_ssl_set_bio(&ssl, &net, mbedtls_net_send, NULL, mbedtls_net_recv_timeout);
     while ((ret = mbedtls_ssl_handshake(&ssl)) != 0)
-        if (ret != MBEDTLS_ERR_SSL_WANT_READ && ret != MBEDTLS_ERR_SSL_WANT_WRITE) goto out;
+        if (ret != MBEDTLS_ERR_SSL_WANT_READ && ret != MBEDTLS_ERR_SSL_WANT_WRITE) FAIL("TLS handshake", ret);
 
     /* HTTP/1.0: no chunked answer, and the server closes when it is done */
     char req[320];
@@ -68,14 +79,14 @@ int dsupdate_https_get(const char *host, const char *path, const char *agent, ch
     for (int sent = 0; sent < n;) {
         ret = mbedtls_ssl_write(&ssl, (const unsigned char *)req + sent, n - sent);
         if (ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE) continue;
-        if (ret <= 0) goto out;
+        if (ret <= 0) FAIL("send", ret);
         sent += ret;
     }
 
     /* The release's own fields come first, so the start of the answer is all that is needed. */
     size_t cap = 12 * 1024, len = 0;
     buf = malloc(cap + 1);
-    if (!buf) goto out;
+    if (!buf) FAIL("memory", -1);
     while (len < cap) {
         ret = mbedtls_ssl_read(&ssl, (unsigned char *)buf + len, cap - len);
         if (ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE) continue;
@@ -89,6 +100,7 @@ int dsupdate_https_get(const char *host, const char *path, const char *agent, ch
         snprintf(body, body_len, "%s", b);
     } else {
         status = 0;
+        snprintf(last_error, sizeof last_error, "no answer (read %u bytes)", (unsigned)len);
     }
     mbedtls_ssl_close_notify(&ssl);
 

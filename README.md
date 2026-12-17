@@ -45,6 +45,7 @@ if (DSUPDATE_Check("quatric", "MyApp", "MyApp", APP_VERSION, time(NULL), latest,
 ```
 `DSUPDATE_Check` returns `DSUPDATE_NEWER`, `DSUPDATE_CURRENT` or `DSUPDATE_UNKNOWN`. The folder
 name (`"MyApp"`) is where `update.txt` goes on the card; pass `NULL` for no cache.
+`DSUPDATE_LastError()` says in words why the last check could not ask (for logs).
 `DSUPDATE_Newer(a, b)` compares two version numbers (`1.10.0` is newer than `1.9.2`).
 
 ## License

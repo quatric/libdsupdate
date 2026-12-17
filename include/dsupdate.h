@@ -45,6 +45,9 @@ int DSUPDATE_Newer(const char *a, const char *b);
 int DSUPDATE_Check(const char *owner, const char *repo, const char *dir, const char *current, long now,
                    char *latest, size_t latest_len);
 
+/* Why the last DSUPDATE_Check could not ask, for logs ("TLS handshake (-0x7780)"); NULL when it did. */
+const char *DSUPDATE_LastError(void);
+
 #ifdef __cplusplus
 }
 #endif
