@@ -50,3 +50,25 @@ name (`"MyApp"`) is where `update.txt` goes on the card; pass `NULL` for no cach
 
 ## License
 AGPL-3.0, like the other update libraries.
+
+## Crash reports
+
+`DSUPDATE_CrashInit(app, version, dsn, path)` installs an exception handler that saves a small record at `path`
+(for example `fat:/MyApp/crash.bin`) and then shows libnds's normal crash screen. The record holds the registers, the
+version and call-stack addresses; no files or names. Nothing is sent from the crash. At the next start the app asks
+the user (`DSUPDATE_CrashConsole()` does it on the text console: A sends, B drops the record, no answer keeps it for
+next time; apps with their own screens use `DSUPDATE_CrashPending` / `CrashSend` / `CrashDiscard`) and only a yes
+sends it to the Sentry project of `dsn`. The sender's IP address reaches Sentry as with any internet request, so
+turn on "Prevent Storing of IP Addresses" in the project's settings.
+
+```c
+fatInitDefault();
+DSUPDATE_CrashInit("MyApp", APP_VERSION, CRASH_DSN, "fat:/MyApp/crash.bin");
+/* ... after the Wi-Fi is up, or let CrashConsole join it */
+DSUPDATE_CrashConsole();
+```
+
+Reports carry addresses only; upload the ELF with `sentry-cli` to symbolicate. The handler writes to the card from the
+exception, so a crash in the middle of a card write may leave no record. Tested in melonDS (Wi-Fi through its
+built-in AP): the record is written, read back and posted. melonDS without a BIOS dump does not deliver the CPU
+exception vector, so the test enters the installed handler directly.

@@ -65,6 +65,35 @@ int main(void)
     CHECK(dsupdate_cache_parse("checked=1\nlatest=1.2.3.4.5.6.7.8.9.10.11.12.13.14.15\n", &day, latest, sizeof latest) && strlen(latest) == 23);
     CHECK(dsupdate_cache_format(text, 8, 1, "1.0.0") == -1);
 
+    /* crash record -> Sentry envelope */
+    dsupdate_crash_record r;
+    memset(&r, 0, sizeof r);
+    r.magic = DSUPDATE_CRASH_MAGIC;
+    r.size = sizeof r;
+    snprintf(r.app, sizeof r.app, "MyApp");
+    snprintf(r.version, sizeof r.version, "1.2.3");
+    r.r[15] = 0x02001234;
+    r.nframes = 2;
+    r.frames[0] = 0x02005001;
+    r.frames[1] = 0x02006000;
+    r.check = dsupdate_crash_check(&r);
+    CHECK(dsupdate_crash_valid(&r));
+    char env[4096];
+    int n = dsupdate_crash_envelope(&r, env, sizeof env);
+    CHECK(n > 0 && strstr(env, "\"release\":\"MyApp@1.2.3\"") && strstr(env, "ARM9 exception at 0x02001234"));
+    CHECK(n > 0 && strstr(env, "\"type\":\"event\"") && strstr(env, "\"instruction_addr\":\"0x02006000\""));
+    /* the oldest call comes first: frames[1], frames[0], then the faulting pc */
+    CHECK(n > 0 && strstr(env, "0x02006000") < strstr(env, "0x02005001"));
+    CHECK(dsupdate_crash_envelope(&r, env, 100) == -1);
+    r.r[3] ^= 1; /* damaged: the check no longer matches */
+    CHECK(!dsupdate_crash_valid(&r) && dsupdate_crash_envelope(&r, env, sizeof env) == -1);
+    char host[64], path[200];
+    CHECK(dsupdate_crash_endpoint("https://abc123@o1.ingest.us.sentry.io/42", host, sizeof host, path, sizeof path) == 0);
+    CHECK(!strcmp(host, "o1.ingest.us.sentry.io") && strstr(path, "/api/42/envelope/") && strstr(path, "sentry_key=abc123"));
+    CHECK(dsupdate_crash_endpoint("http://abc@h/1", host, sizeof host, path, sizeof path) == -1);
+    CHECK(dsupdate_crash_endpoint("https://@h/1", host, sizeof host, path, sizeof path) == -1);
+    CHECK(dsupdate_crash_endpoint("https://k@h", host, sizeof host, path, sizeof path) == -1);
+
     if (failures) {
         printf("%d check(s) failed\n", failures);
         return 1;

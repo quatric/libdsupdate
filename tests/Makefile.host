@@ -1,6 +1,6 @@
 # Host tests of the parts that do not touch the console: version compare, tag scan, HTTP head, cache file.
 CC ?= cc
-build/host_test: tests/test_host.c source/dsupdate_version.c source/dsupdate_tag.c source/dsupdate_cache.c
+build/host_test: tests/test_host.c source/dsupdate_version.c source/dsupdate_tag.c source/dsupdate_cache.c source/dsupdate_crash_json.c
 	@mkdir -p build
 	$(CC) -Wall -Wextra -Iinclude -Isource -o $@ $^
 	./$@

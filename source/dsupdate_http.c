@@ -32,7 +32,8 @@ static int ignore_dates(void *p, mbedtls_x509_crt *crt, int depth, uint32_t *fla
     return 0;
 }
 
-int dsupdate_https_get(const char *host, const char *path, const char *agent, char *body, size_t body_len)
+int dsupdate_https_request(const char *host, const char *path, const char *agent, const char *ctype, const char *post,
+                           size_t post_len, char *body, size_t body_len)
 {
     int status = 0, ret;
     last_error[0] = 0;
@@ -71,8 +72,14 @@ int dsupdate_https_get(const char *host, const char *path, const char *agent, ch
         if (ret != MBEDTLS_ERR_SSL_WANT_READ && ret != MBEDTLS_ERR_SSL_WANT_WRITE) FAIL("TLS handshake", ret);
 
     /* HTTP/1.0: no chunked answer, and the server closes when it is done */
-    char req[320];
-    int n = snprintf(req, sizeof req,
+    char req[640];
+    int n;
+    if (post)
+        n = snprintf(req, sizeof req,
+                     "POST %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: %s\r\nContent-Type: %s\r\nContent-Length: %u\r\n\r\n", path,
+                     host, agent, ctype, (unsigned)post_len);
+    else
+        n = snprintf(req, sizeof req,
                      "GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: %s\r\nAccept: application/vnd.github+json\r\n\r\n", path,
                      host, agent);
     if (n <= 0 || (size_t)n >= sizeof req) goto out;
@@ -82,9 +89,15 @@ int dsupdate_https_get(const char *host, const char *path, const char *agent, ch
         if (ret <= 0) FAIL("send", ret);
         sent += ret;
     }
+    for (size_t sent = 0; post && sent < post_len;) {
+        ret = mbedtls_ssl_write(&ssl, (const unsigned char *)post + sent, post_len - sent);
+        if (ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE) continue;
+        if (ret <= 0) FAIL("send", ret);
+        sent += (size_t)ret;
+    }
 
     /* The release's own fields come first, so the start of the answer is all that is needed. */
-    size_t cap = 12 * 1024, len = 0;
+    size_t cap = post ? 2048 : 12 * 1024, len = 0;
     buf = malloc(cap + 1);
     if (!buf) FAIL("memory", -1);
     while (len < cap) {
@@ -113,4 +126,9 @@ out:
     mbedtls_ctr_drbg_free(&drbg);
     mbedtls_entropy_free(&entropy);
     return status;
+}
+
+int dsupdate_https_get(const char *host, const char *path, const char *agent, char *body, size_t body_len)
+{
+    return dsupdate_https_request(host, path, agent, NULL, NULL, 0, body, body_len);
 }

@@ -48,6 +48,25 @@ int DSUPDATE_Check(const char *owner, const char *repo, const char *dir, const c
 /* Why the last DSUPDATE_Check could not ask, for logs ("TLS handshake (-0x7780)"); NULL when it did. */
 const char *DSUPDATE_LastError(void);
 
+/* Crash reports. DSUPDATE_CrashInit installs an exception handler that saves a small record at `path` (for example
+ * "fat:/MyApp/crash.bin": registers and call-stack addresses, no files or names) and then shows libnds's normal
+ * crash screen. Nothing is sent from the crash. At the next start ask the user; only a yes sends it to the Sentry
+ * project of `dsn` (https://KEY@HOST/PROJECT, a send-only key). Call CrashInit once, after the card is mounted
+ * (fatInitDefault) and before the app's own exception handler, if it sets one.
+ *
+ *     DSUPDATE_CrashInit("MyApp", APP_VERSION, CRASH_DSN, "fat:/MyApp/crash.bin");
+ *     ... after the Wi-Fi is up (or let CrashConsole join it):
+ *     DSUPDATE_CrashConsole();     // asks on the console: A sends, B drops it, no answer keeps it
+ *
+ * Apps with their own screens use CrashPending / CrashSend / CrashDiscard instead. CrashSend needs the Wi-Fi up
+ * and blocks for a few seconds; it returns the HTTP status (2xx: sent), 0 for no record, -1 for no reply. */
+int DSUPDATE_CrashInit(const char *app, const char *version, const char *dsn, const char *path);
+void DSUPDATE_CrashStop(void);
+int DSUPDATE_CrashPending(void);
+void DSUPDATE_CrashDiscard(void);
+int DSUPDATE_CrashSend(void);
+int DSUPDATE_CrashConsole(void);
+
 #ifdef __cplusplus
 }
 #endif

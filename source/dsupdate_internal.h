@@ -30,4 +30,29 @@ int dsupdate_cache_format(char *out, size_t out_len, long day, const char *lates
  * Returns the HTTP status, or 0 when it failed. */
 int dsupdate_https_get(const char *host, const char *path, const char *agent, char *body, size_t body_len);
 
+/* The same, or a POST of `post` (post_len bytes, Content-Type ctype) when post is not NULL; the reply's start goes
+ * into body. Returns the HTTP status, or 0. */
+int dsupdate_https_request(const char *host, const char *path, const char *agent, const char *ctype, const char *post,
+                           size_t post_len, char *body, size_t body_len);
+
+/* Crash reports. A record is what the exception handler saves: fixed size, registers and call-stack addresses only. */
+#include <stdint.h>
+#define DSUPDATE_CRASH_MAGIC 0x52435344u /* "DSCR" */
+#define DSUPDATE_CRASH_FRAMES 24
+typedef struct {
+    uint32_t magic, size;
+    char app[32], version[32];
+    uint32_t r[16]; /* r0..r15 at the exception */
+    uint32_t nframes;
+    uint32_t frames[DSUPDATE_CRASH_FRAMES];
+    uint32_t check;
+} dsupdate_crash_record;
+
+uint32_t dsupdate_crash_check(const dsupdate_crash_record *r);
+int dsupdate_crash_valid(const dsupdate_crash_record *r);
+/* The Sentry envelope for a record; its length, or -1 when it does not fit. */
+int dsupdate_crash_envelope(const dsupdate_crash_record *r, char *out, size_t cap);
+/* Host and path of the envelope endpoint for a DSN (https://KEY@HOST/PROJECT); 0 or -1. */
+int dsupdate_crash_endpoint(const char *dsn, char *host, size_t host_cap, char *path, size_t path_cap);
+
 #endif
